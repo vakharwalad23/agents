@@ -12,6 +12,7 @@ type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 const MODES: Mode[] = ["tools", "codemode", "codemode-typed"];
 const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 const MAX_TURNS = 25;
+const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
 const SYSTEM =
   "You are a support-operations assistant. Use the available tools to complete the task. When done, reply briefly and end with the requested 'Answer:' line.";
 
@@ -62,7 +63,11 @@ async function run(env: BenchEnv, url: URL) {
   const effortParam = url.searchParams.get("effort") ?? "medium";
   if (!EFFORTS.includes(effortParam as Effort)) throw new Error("bad effort");
   const effort = effortParam as Effort;
-  const cache = url.searchParams.get("cache") !== "0";
+  // cache: "1" shares tools + system across conversations, "conv" caches within one, "0" is off
+  const cache = url.searchParams.get("cache") ?? "1";
+  if (!["0", "conv", "1"].includes(cache)) throw new Error("bad cache");
+  const shared = cache === "1";
+  const auto = cache !== "0";
 
   const anthropic = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const { client, mock, tools } = await connect(mode, env);
@@ -93,15 +98,18 @@ async function run(env: BenchEnv, url: URL) {
         {
           type: "text",
           text: SYSTEM,
-          ...(cache && { cache_control: { type: "ephemeral" as const } })
+          ...(shared && { cache_control: { type: "ephemeral" as const } })
         }
       ],
       tools: claudeTools,
       messages,
       output_config: { effort },
-      ...(cache && { cache_control: { type: "ephemeral" as const } }),
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default"
+      ...(auto && { cache_control: { type: "ephemeral" as const } }),
+      // Server-side fallback is unavailable on Haiku 5.5
+      ...(FALLBACK_MODELS.has(model) && {
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default" as const
+      })
     });
     roundTrips++;
     u.input += res.usage.input_tokens;
@@ -172,9 +180,12 @@ async function selftest(env: BenchEnv) {
   const out: Record<string, unknown> = {};
   for (const mode of MODES) {
     const { tools } = await connect(mode, env);
+    const again = await connect(mode, env);
+    const defs = JSON.stringify(toClaudeTools(tools));
     out[mode] = {
       tools: tools.map((t) => t.name),
-      toolDefChars: JSON.stringify(toClaudeTools(tools)).length
+      toolDefChars: defs.length,
+      byteStable: defs === JSON.stringify(toClaudeTools(again.tools))
     };
   }
   const { client, mock, tools } = await connect("codemode-typed", env);
