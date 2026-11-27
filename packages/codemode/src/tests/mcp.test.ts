@@ -449,6 +449,23 @@ describe("codeMcpServer", () => {
 
     await client.close();
   });
+
+  it("code tool description should type outputs from the upstream outputSchema", async () => {
+    const upstream = createTypedUpstreamServer();
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    const wrapped = await codeMcpServer({ server: upstream, executor });
+    const client = await connectClient(wrapped);
+
+    const { tools } = await client.listTools();
+
+    expect(tools[0].description).toContain("type GetReportOutput = {");
+    expect(tools[0].description).toContain("total: number;");
+    expect(tools[0].description).not.toContain(
+      "type GetReportOutput = unknown"
+    );
+
+    await client.close();
+  });
 });
 
 describe("openApiMcpServer", () => {

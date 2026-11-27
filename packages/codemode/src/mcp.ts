@@ -145,7 +145,8 @@ export async function codeMcpServer(
   for (const tool of tools) {
     toolDescriptors[tool.name] = {
       description: tool.description,
-      inputSchema: tool.inputSchema as JSONSchema7
+      inputSchema: tool.inputSchema as JSONSchema7,
+      outputSchema: tool.outputSchema as JSONSchema7 | undefined
     };
   }
   const types = generateTypesFromJsonSchema(toolDescriptors);
