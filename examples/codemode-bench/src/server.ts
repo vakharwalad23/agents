@@ -6,10 +6,17 @@ import { codeMcpServer } from "@cloudflare/codemode/mcp";
 import { createMockServer, TASKS } from "./mock";
 
 type BenchEnv = Env & { ANTHROPIC_API_KEY?: string };
-type Mode = "tools" | "codemode" | "codemode-typed";
+type Mode = "tools" | "codemode" | "codemode-typed" | "codemode-typed-par";
 type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
-const MODES: Mode[] = ["tools", "codemode", "codemode-typed"];
+const MODES: Mode[] = [
+  "tools",
+  "codemode",
+  "codemode-typed",
+  "codemode-typed-par"
+];
+const PARALLEL_HINT =
+  "\n\nCalls that do not depend on each other can run concurrently: start them together and await them with Promise.all instead of awaiting each one in a loop.";
 const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 const MAX_TURNS = 25;
 const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
@@ -17,14 +24,28 @@ const SYSTEM =
   "You are a support-operations assistant. Use the available tools to complete the task. When done, reply briefly and end with the requested 'Answer:' line.";
 
 // codemode-typed differs from codemode only in declared output schemas, which reach the types via the #2708 fix
-async function connect(mode: Mode, env: BenchEnv) {
-  const mock = createMockServer({ outputSchemas: mode === "codemode-typed" });
+async function connect(
+  mode: Mode,
+  env: BenchEnv,
+  latencyMs = 0,
+  maxResponseChars?: number
+) {
+  const outputSchemas = mode.startsWith("codemode-typed");
+  const mock = createMockServer({ outputSchemas, latencyMs });
+  const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+  // The parallel variant reuses the rendered default description, so the hint is the only difference
+  const description =
+    mode === "codemode-typed-par"
+      ? (await defaultDescription(executor)) + PARALLEL_HINT
+      : undefined;
   const server =
     mode === "tools"
       ? mock.server
       : await codeMcpServer({
           server: mock.server,
-          executor: new DynamicWorkerExecutor({ loader: env.LOADER })
+          executor,
+          description,
+          maxResponseChars
         });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
@@ -32,6 +53,19 @@ async function connect(mode: Mode, env: BenchEnv) {
   await client.connect(clientSide);
   const { tools } = await client.listTools();
   return { client, mock, tools };
+}
+
+async function defaultDescription(executor: DynamicWorkerExecutor) {
+  const wrapped = await codeMcpServer({
+    server: createMockServer({ outputSchemas: true }).server,
+    executor
+  });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await wrapped.connect(serverSide);
+  const client = new Client({ name: "bench", version: "1.0.0" });
+  await client.connect(clientSide);
+  const { tools } = await client.listTools();
+  return tools[0].description ?? "";
 }
 
 function toClaudeTools(
@@ -70,7 +104,9 @@ async function run(env: BenchEnv, url: URL) {
   const auto = cache !== "0";
 
   const anthropic = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-  const { client, mock, tools } = await connect(mode, env);
+  const latencyMs = Number(url.searchParams.get("latency") ?? 0);
+  const maxChars = Number(url.searchParams.get("maxchars") ?? 0) || undefined;
+  const { client, mock, tools } = await connect(mode, env, latencyMs, maxChars);
   const claudeTools = toClaudeTools(tools);
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     // Without a per-run id, repeated runs read each other's cached tool results
@@ -159,6 +195,8 @@ async function run(env: BenchEnv, url: URL) {
     model,
     effort,
     cache,
+    latencyMs,
+    maxChars: maxChars ?? 24000,
     correct: task.check(answer, mock.data, mock.state),
     answer,
     expected: task.expected(mock.data),

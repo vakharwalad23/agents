@@ -30,11 +30,14 @@ const MAX_RESPONSE_CHARS = 24_000;
  * first) so the text stays valid JSON. The budget applies to the emitted text:
  * pretty-printed when that still fits, compact otherwise.
  */
-function responseText(content: unknown): string {
-  const shaped = truncateResult(content, { maxChars: MAX_RESPONSE_CHARS });
+function responseText(
+  content: unknown,
+  maxChars: number = MAX_RESPONSE_CHARS
+): string {
+  const shaped = truncateResult(content, { maxChars });
   if (typeof shaped === "string") return shaped;
   const pretty = JSON.stringify(shaped, null, 2) ?? "undefined";
-  return pretty.length <= MAX_RESPONSE_CHARS
+  return pretty.length <= maxChars
     ? pretty
     : (JSON.stringify(shaped) ?? "undefined");
 }
@@ -120,12 +123,14 @@ export interface CodeMcpServerOptions {
    * Falls back to a generic default when omitted.
    */
   description?: string;
+  /** Character budget for the code tool's response (default 24,000). */
+  maxResponseChars?: number;
 }
 
 export async function codeMcpServer(
   options: CodeMcpServerOptions
 ): Promise<McpServer> {
-  const { server, executor, description } = options;
+  const { server, executor, description, maxResponseChars } = options;
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
 
@@ -221,7 +226,10 @@ export async function codeMcpServer(
         }
         return {
           content: [
-            { type: "text" as const, text: responseText(result.result) }
+            {
+              type: "text" as const,
+              text: responseText(result.result, maxResponseChars)
+            }
           ]
         };
       } catch (error) {

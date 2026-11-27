@@ -6,10 +6,12 @@ const REPS = Number(process.env.REPS ?? 3);
 const TASKS = (
   process.env.TASKS ?? "lookup,eu-shipped,top-sku,priority-emails"
 ).split(",");
-const MODES = (process.env.MODES ?? "tools,codemode,codemode-typed").split(",");
+const MODES = (
+  process.env.MODES ?? "tools,codemode,codemode-typed,codemode-typed-par"
+).split(",");
 const WARMUP = Number(process.env.WARMUP ?? 1);
 const params = new URLSearchParams();
-for (const k of ["model", "effort", "cache"]) {
+for (const k of ["model", "effort", "cache", "latency", "maxchars"]) {
   const v = process.env[k.toUpperCase()];
   if (v) params.set(k, v);
 }

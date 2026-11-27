@@ -112,7 +112,7 @@ export interface State {
 }
 
 export function createMockServer(
-  opts: { outputSchemas?: boolean } = {},
+  opts: { outputSchemas?: boolean; latencyMs?: number } = {},
   data: Data = makeData()
 ) {
   const state: State = { calls: [], emails: [], createdTickets: [] };
@@ -127,10 +127,12 @@ export function createMockServer(
     content: [{ type: "text" as const, text }],
     isError: true
   });
+  // Real MCP tools sit behind a network hop; latencyMs stands in for it
   const counted =
     <A, R>(name: string, fn: (args: A) => R) =>
-    (args: A) => {
+    async (args: A) => {
       state.calls.push(name);
+      if (opts.latencyMs) await scheduler.wait(opts.latencyMs);
       return fn(args);
     };
 
