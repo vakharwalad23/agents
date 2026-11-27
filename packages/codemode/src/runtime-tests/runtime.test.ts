@@ -351,6 +351,25 @@ describe("codemode durable runtime (e2e)", () => {
     expect(await h.pending(first.executionId)).toEqual([]);
   });
 
+  it.fails("resumes a run whose nested concurrent calls finished in a different order", async () => {
+    // Inside Promise.all, the second get_item per id is issued when the first resolves, so its sequence number follows completion order
+    const h = host();
+    const code = `async () => {
+      const ids = await Promise.all([1, 2].map(async (id) => {
+        const item = await items.get_item({ id, delayMs: id === 1 ? 50 : 0 });
+        return (await items.get_item({ id: item.id + 10 })).id;
+      }));
+      return await items.create_item({ title: "after " + ids.join(",") });
+    }`;
+    const first = (await h.run(code)) as ProxyToolOutput;
+    expect(first.status).toBe("paused");
+    if (first.status !== "paused") return;
+
+    const resumed = (await h.approve(first.executionId)) as ProxyToolOutput;
+    expect(resumed).toMatchObject({ status: "completed" });
+    expect((await h.sideEffects()).created).toEqual([{ title: "after 11,12" }]);
+  });
+
   it("codemode.step makes nondeterministic work replay-safe", async () => {
     const h = host();
     // Same shape as the divergence test, but the random value is captured in a

@@ -73,6 +73,14 @@ class ItemsConnector extends CodemodeConnector<Env> {
         replay: "reexecute",
         execute: () => ({ reads: ++this.ephemeralReads })
       },
+      get_item: {
+        description: "Get an item by id, optionally after a delay.",
+        execute: async (args) => {
+          const { id, delayMs } = args as { id: number; delayMs?: number };
+          if (delayMs) await scheduler.wait(delayMs);
+          return { id };
+        }
+      },
       get_bytes: {
         // Binary result — exercises the storage codec roundtrip through the
         // durable log (record on first pass, replay decoded on resume).
