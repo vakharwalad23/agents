@@ -31,6 +31,16 @@ class GithubConnector extends McpConnector<Env> {
 }
 ```
 
+An MCP connector can instead take its defaults from the server's tool annotations. With `requireApprovalUnlessReadOnly`, every tool the server does not mark `readOnlyHint: true` requires approval, including tools with no annotations at all:
+
+```ts
+class GithubConnector extends McpConnector<Env> {
+  protected override readonly requireApprovalUnlessReadOnly = true;
+}
+```
+
+Annotations are hints from the server, not guarantees, so the policy fails closed and should only relax approval for servers you trust. The `tool(name, t)` hook still runs afterwards and can override either way.
+
 `requiresApproval: true` is the entire surface. Mark only what needs a human — everything else executes immediately and is still recorded in the durable log for replay and audit.
 
 ## Flow

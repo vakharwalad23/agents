@@ -140,6 +140,42 @@ describe("McpConnector", () => {
       'MCP tools "foo-bar" and "foo_bar" on dup both map to "foo_bar"'
     );
   });
+
+  it("gates every tool not marked readOnlyHint when requireApprovalUnlessReadOnly is set", async () => {
+    const tools = [
+      {
+        name: "list_items",
+        inputSchema: { type: "object" as const },
+        annotations: { readOnlyHint: true }
+      },
+      {
+        name: "delete_item",
+        inputSchema: { type: "object" as const },
+        annotations: { destructiveHint: true }
+      },
+      { name: "unannotated", inputSchema: { type: "object" as const } }
+    ];
+    class DefaultConnector extends McpConnector {
+      name() {
+        return "plain";
+      }
+      protected createConnection(): McpConnectionLike {
+        return { client: { callTool: vi.fn() }, tools };
+      }
+    }
+    class GatedConnector extends DefaultConnector {
+      protected override readonly requireApprovalUnlessReadOnly = true;
+    }
+
+    // Off by default: a destructive tool runs without approval
+    expect(
+      (await new DefaultConnector(ctx, {}).describe()).annotations
+    ).toEqual({});
+    expect((await new GatedConnector(ctx, {}).describe()).annotations).toEqual({
+      delete_item: { requiresApproval: true },
+      unannotated: { requiresApproval: true }
+    });
+  });
 });
 
 describe("OpenApiConnector", () => {

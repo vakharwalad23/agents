@@ -22,6 +22,14 @@ export type McpTool = {
   description?: string;
   inputSchema: McpJsonSchema;
   outputSchema?: McpJsonSchema;
+  /** Behavior hints from the server; the MCP spec says not to trust them from untrusted servers. */
+  annotations?: {
+    title?: string;
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  };
   [key: string]: unknown;
 };
 
@@ -80,6 +88,9 @@ export abstract class McpConnector<
     | Promise<McpConnectionLike>
     | McpConnectionLike;
 
+  /** Require approval for every tool the server does not mark `readOnlyHint: true`. */
+  protected readonly requireApprovalUnlessReadOnly: boolean = false;
+
   protected toolName(tool: McpTool): string {
     return sanitizeToolName(tool.name);
   }
@@ -128,6 +139,10 @@ export abstract class McpConnector<
         description: tool.description,
         inputSchema: tool.inputSchema as JSONSchema7,
         outputSchema: tool.outputSchema as JSONSchema7 | undefined,
+        ...(this.requireApprovalUnlessReadOnly &&
+          tool.annotations?.readOnlyHint !== true && {
+            requiresApproval: true
+          }),
         execute: async (args: unknown) => {
           const connection = await this.getConnection();
           return unwrapMcpResult(
