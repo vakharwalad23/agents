@@ -76,6 +76,31 @@ describe("createCodeTool", () => {
     expect(codeTool.description).toContain("declare const codemode");
   });
 
+  it("should produce a byte-identical description for the same tools", () => {
+    // Prompt caching only hits while the declarations stay byte-identical across turns
+    const build = (): ToolDescriptors => ({
+      getWeather: {
+        description: "Get weather for a location",
+        inputSchema: z.object({
+          location: z.string(),
+          unit: z.enum(["c", "f"]).optional()
+        }),
+        execute: async (_args: unknown) => ({ temp: 72 })
+      },
+      searchWeb: {
+        description: "Search the web",
+        inputSchema: z.object({ query: z.string() }),
+        execute: async (_args: unknown) => ({ results: [] })
+      }
+    });
+    const { executor } = createMockExecutor();
+
+    const first = createCodeTool({ tools: build(), executor });
+    const second = createCodeTool({ tools: build(), executor });
+
+    expect(second.description).toBe(first.description);
+  });
+
   it("should support custom description with {{types}} placeholder", () => {
     const { executor } = createMockExecutor();
     const codeTool = createCodeTool({

@@ -127,6 +127,23 @@ describe("codeMcpServer", () => {
     await client.close();
   });
 
+  it("code tool description should be byte-identical across instances", async () => {
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    const descriptions: (string | undefined)[] = [];
+    for (let i = 0; i < 2; i++) {
+      const wrapped = await codeMcpServer({
+        server: createUpstreamServer(),
+        executor
+      });
+      const client = await connectClient(wrapped);
+      const { tools } = await client.listTools();
+      descriptions.push(tools[0].description);
+      await client.close();
+    }
+
+    expect(descriptions[1]).toBe(descriptions[0]);
+  });
+
   it("code tool should call upstream add(10, 32) and return 42", async () => {
     const upstream = createUpstreamServer();
     const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
