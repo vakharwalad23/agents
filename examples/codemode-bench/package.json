@@ -1,0 +1,23 @@
+{
+  "name": "@cloudflare/agents-codemode-bench",
+  "description": "Benchmark: plain MCP tool calling vs Code Mode (codeMcpServer) on Claude",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "wrangler dev",
+    "bench": "node bench.ts",
+    "types": "wrangler types env.d.ts --include-runtime false"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@cloudflare/codemode": "*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261014.1",
+    "@types/node": "^26.0.1",
+    "typescript": "^6.0.3",
+    "wrangler": "^4.145.0"
+  }
+}
