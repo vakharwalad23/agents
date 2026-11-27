@@ -211,6 +211,34 @@ const codemode = createCodeTool({
 
 Tool names with hyphens or dots (common in MCP) are automatically sanitized to valid JavaScript identifiers (e.g., `my-server.list-items` becomes `my_server_list_items`).
 
+### Prompt caching
+
+`createCodeTool` puts the generated type definitions in the tool description. For the same tools in the same order the description is byte-identical across turns, so the declarations can be cached as part of the prompt prefix:
+
+- Create the codemode tool from the same tools, in the same order, on every turn.
+- Keep per-request values (dates, user IDs, request IDs) out of the system prompt and tool descriptions. Put them in messages.
+- If your provider needs an explicit cache breakpoint, set it on the system prompt. Anthropic renders tool definitions before the system prompt, so the breakpoint also caches the codemode declarations across conversations. With the AI SDK:
+
+```typescript
+const result = streamText({
+  model,
+  messages: [
+    {
+      role: "system",
+      content: "You are a helpful assistant.",
+      providerOptions: {
+        anthropic: { cacheControl: { type: "ephemeral" } }
+      }
+    },
+    ...(await convertToModelMessages(this.state.messages))
+  ],
+  tools: { codemode },
+  stopWhen: stepCountIs(10)
+});
+```
+
+The same applies to `codeMcpServer`: its `code` tool description holds the declarations, so an MCP client that caches tool definitions gets the same benefit.
+
 ### Browser executor with dynamic client tools
 
 If your tools live in the browser instead of the Agent, build codemode from
