@@ -1,8 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { DynamicWorkerExecutor } from "../executor";
@@ -38,6 +39,25 @@ function createUpstreamServer() {
     },
     async ({ name }) => ({
       content: [{ type: "text", text: `Hello, ${name}!` }]
+    })
+  );
+
+  return server;
+}
+
+function createTypedUpstreamServer() {
+  const server = new McpServer({ name: "typed-tools", version: "1.0.0" });
+
+  server.registerTool(
+    "get_report",
+    {
+      description: "Get a report",
+      inputSchema: { n: z.number() },
+      outputSchema: { total: z.number() }
+    },
+    async ({ n }) => ({
+      content: [{ type: "text", text: JSON.stringify({ total: n * 2 }) }],
+      structuredContent: { total: n * 2 }
     })
   );
 
@@ -401,6 +421,31 @@ describe("codeMcpServer", () => {
     });
 
     expect(callText(result)).toBe('Error: Tool "nonexistent" not found');
+
+    await client.close();
+  });
+
+  it("should validate upstream outputSchemas with the Workers-safe validator", async () => {
+    // The test runtime allows the eval that the default Ajv validator needs; workerd does not
+    const getValidator = vi.spyOn(
+      CfWorkerJsonSchemaValidator.prototype,
+      "getValidator"
+    );
+    const upstream = createTypedUpstreamServer();
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    const wrapped = await codeMcpServer({ server: upstream, executor });
+    expect(getValidator).toHaveBeenCalled();
+    getValidator.mockRestore();
+    const client = await connectClient(wrapped);
+
+    const result = await client.callTool({
+      name: "code",
+      arguments: {
+        code: "async () => (await codemode.get_report({ n: 21 })).total"
+      }
+    });
+
+    expect(JSON.parse(callText(result))).toBe(42);
 
     await client.close();
   });
